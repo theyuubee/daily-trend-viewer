@@ -42,11 +42,11 @@ CATEGORY_SLUGS = {
 # memo23/instagram-reels-search-scraper 를 검색어마다 조회수순(most_viewed)으로 1번씩 실행해
 # 상위 3개를 받습니다(무료 플랜은 실행당 첫 검색어만, 상위 3개만 썸네일·캡션이 온전히 옵니다).
 # 매일 아침(예약 실행)과 수동 실행 때만 수집하고, 이전 스냅샷과 합쳐 최근 7일치를 유지합니다.
-# 비용: 검색어 1개당 약 $0.0046 → 12개 × 매일 ≈ 월 $1.7
+# 비용: 검색어 1개당 약 $0.0046 → 16개 × 매일 ≈ 월 $2.2
 TREND_ACTOR = "memo23~instagram-reels-search-scraper"
 TREND_QUERIES = [
     "릴스", "챌린지", "밈", "웃긴영상", "일상", "커플", "먹방", "브이로그",
-    "패션", "뷰티", "광고", "꿀팁",
+    "패션", "뷰티", "광고", "꿀팁", "공감", "인스타툰", "자취", "리뷰",
 ]
 TREND_PER_QUERY = 3
 TREND_WITHIN_DAYS = 7
@@ -95,13 +95,32 @@ def restore_local_images(items, field):
 def merge_reels(new, prev):
     """새로 받은 릴스 + 이전 스냅샷 (새 데이터 우선, 오래된 릴스 제외, 조회수순)."""
     cutoff = time.time() - REELS_KEEP_DAYS * 86400
-    merged = {r["url"]: r for r in (prev or [])}
+    merged = {r["url"]: r for r in (prev or []) if not is_celeb_account(r.get("account"))}
     for r in new:
         merged[r["url"]] = r
     out = [r for r in merged.values()
            if r.get("thumbnail") and (not r.get("takenAt") or r["takenAt"] >= cutoff)]
     out.sort(key=lambda r: (r.get("views", 0), r.get("likes", 0)), reverse=True)
     return out[:REELS_MAX]
+
+
+# 연예인·소속사 공식 계정 제외 (광고 소재 레퍼런스로 맞지 않음).
+# 인스타 인증 배지(파란 체크) 계정은 대부분 연예인·방송·대형 브랜드라 모두 빼고,
+# 인증이 없더라도 아이디에 아래 단어가 들어가면 소속사·방송·연예 계정으로 보고 뺍니다.
+CELEB_ID_WORDS = [
+    "_ent", "ent_", "entertainment", "label", "pledis", "smtown", "jype",
+    "ygent", "hybe", "bighit", "starship", "cube", "fnc", "kpop", "idol",
+    "mbc", "kbs", "sbs", "jtbc", "tvn", "mnet", "netflix", "drama", "_tv", "tv_",
+]
+# 제외에서 빼고 싶은(남겨 둘) 계정이 있으면 여기에 아이디를 넣으세요
+ALLOW_ACCOUNTS = []
+
+
+def is_celeb_account(username, verified=False):
+    u = (username or "").lower()
+    if u in ALLOW_ACCOUNTS:
+        return False
+    return bool(verified) or any(w in u for w in CELEB_ID_WORDS)
 
 
 def is_korean(text):
@@ -136,6 +155,8 @@ def fetch_trend_query(q):
             continue  # 무료 플랜에서 일부가 가려진 행은 건너뜀
         if not is_korean(it.get("caption") or ""):
             continue  # 국내 릴스만: 캡션에 한글이 없으면 제외
+        if is_celeb_account(it.get("username"), it.get("userIsVerified")):
+            continue  # 연예인·소속사·방송 공식 계정 제외
         out.append({
             "account": it.get("username") or "",
             "title": ((it.get("caption") or "").strip().split("\n")[0][:120]) or "(설명 없음)",
