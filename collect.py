@@ -34,26 +34,63 @@ CATEGORY_SLUGS = {
 # ---------------------------------------------------------------- 릴스 (Apify)
 # imginn·인스타그램이 GitHub 서버와 일반 PC의 무인증 조회를 모두 막아(403/429),
 # 릴스는 Apify 무료 크레딧(월 $5, 카드 미등록 시 초과 과금 없음)으로 수집합니다.
-# 저장소 Settings → Secrets → Actions 에 APIFY_TOKEN 이 있을 때만 동작하고,
-# 크레딧을 아끼려고 월·목(한국 시간)과 수동 실행(Run workflow) 때만 새로 수집합니다.
-# 그 외 날에는 이전 배포 스냅샷을 그대로 씁니다(carry_forward).
+# 저장소 Settings → Secrets → Actions 에 APIFY_TOKEN 이 있을 때만 동작합니다.
+# 매일 아침(예약 실행)과 수동 실행 때 계정당 '최신 3개'만 새로 가져와
+# 이전 스냅샷에 쌓습니다(같은 릴스는 조회수 갱신, 30일 지난 릴스는 정리).
+# 파일을 올려서(push) 생기는 배포에서는 크레딧을 쓰지 않고 이전 스냅샷을 씁니다.
 APIFY_ACTOR = "apify~instagram-reel-scraper"
-APIFY_REELS_PER_ACCOUNT = 6
-APIFY_MAX_CHARGE_USD = 0.25  # 1회 수집 비용 상한 (약 $0.17 예상)
-APIFY_DAYS_KST = (0, 3)  # 월, 목
+APIFY_REELS_PER_ACCOUNT = 3
+APIFY_MAX_CHARGE_USD = 0.15  # 1회 수집 비용 상한 (약 $0.09 예상, 한 달 약 $2.7)
+REELS_KEEP_DAYS = 30
+REELS_MAX = 120
 
 
 def should_collect_reels():
     if not os.environ.get("APIFY_TOKEN"):
         print("릴스: APIFY_TOKEN 없음 — 이전 스냅샷 사용")
         return False
-    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
+    if event in ("schedule", "workflow_dispatch"):
         return True
-    kst = datetime.datetime.utcnow() + datetime.timedelta(hours=9)
-    if kst.weekday() in APIFY_DAYS_KST:
-        return True
-    print("릴스: 오늘은 수집하는 날(월·목)이 아님 — 이전 스냅샷 사용")
+    print("릴스: '%s' 실행이라 새로 수집하지 않음 — 이전 스냅샷 사용" % event)
     return False
+
+
+def load_previous(name):
+    """이전 배포 스냅샷(JSON)을 읽습니다. 없으면 None."""
+    try:
+        _, body = server.http_get(PAGES_BASE + "data/" + name, timeout=15)
+        return json.loads(body.decode("utf-8"))
+    except Exception:
+        return None
+
+
+def restore_local_images(items, field):
+    """이전 스냅샷 항목의 img/... 썸네일을 이전 배포에서 다시 받아 새 사이트에 넣습니다."""
+    for it in items:
+        v = it.get(field) or ""
+        if not v.startswith("img/"):
+            continue
+        dst = os.path.join(OUT, "img", v.split("/", 1)[1])
+        if os.path.exists(dst):
+            continue
+        try:
+            _, img = server.http_get(PAGES_BASE + v, timeout=15)
+            with open(dst, "wb") as fh:
+                fh.write(img)
+        except Exception:
+            it[field] = ""
+
+
+def merge_reels(new, prev, accounts):
+    """새로 받은 릴스 + 이전 스냅샷을 합칩니다 (새 데이터 우선, 계정 목록에 없는 계정·오래된 릴스 제외)."""
+    cutoff = time.time() - REELS_KEEP_DAYS * 86400
+    merged = {r["url"]: r for r in (prev or []) if r.get("account") in accounts}
+    for r in new:
+        merged[r["url"]] = r
+    out = [r for r in merged.values() if not r.get("takenAt") or r["takenAt"] >= cutoff]
+    out.sort(key=lambda r: (r.get("views", 0), r.get("likes", 0)), reverse=True)
+    return out[:REELS_MAX]
 
 
 def fetch_reels_apify(accounts):
@@ -218,10 +255,15 @@ def main():
     collect_videos()
 
     accounts = server.load_accounts(server.ACCOUNTS_FILE, server.DEFAULT_IG_ACCOUNTS)
-    reels, fetched = [], time.time()
+    reels, fetched, n = [], time.time(), 0
     if should_collect_reels():
-        reels = fetch_reels_apify(accounts)[:80]
-    n = download_images(reels, "thumbnail")
+        new = fetch_reels_apify(accounts)
+        if new:
+            n = download_images(new, "thumbnail")
+            prev = (load_previous("reels.json") or {}).get("reels") or []
+            restore_local_images(prev, "thumbnail")
+            reels = merge_reels(new, prev, accounts)
+            print("릴스: 새로 %d개 + 이전 스냅샷 합쳐 %d개" % (len(new), len(reels)))
     data = carry_forward("reels.json", "reels",
                          {"reels": reels, "accounts": accounts, "fetchedAt": fetched})
     write_json("reels.json", data)
