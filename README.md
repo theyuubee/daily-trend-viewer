@@ -33,6 +33,8 @@ python3 ~/trend-viewer/server.py
 
 ## 참고 사항
 
+- **웹 버전 릴스(이 포크)**: imginn·인스타그램이 무인증 조회를 막아(403/429), GitHub Actions가 **Apify 무료 크레딧**으로 수집합니다. 저장소 Settings → Secrets and variables → Actions에 `APIFY_TOKEN`을 등록하면 월·목 아침과 수동 실행(Run workflow) 때 계정당 최신 릴스 6개를 조회수와 함께 가져옵니다(1회 약 $0.17, 상한 $0.25).
+
 - 유튜브 데이터는 내부 검색 API(InnerTube)를 조회수순 정렬로 호출해 가져옵니다. 유튜브의 공개 인기 급상승 피드는 2025년에 폐지되어 검색 기반으로 구성했습니다.
 - 인스타 릴스: 인스타그램이 2026년부터 무인증 API를 차단(429)해 미러 사이트 **imginn.com**에서 목록·좋아요·댓글·캡션을 가져옵니다(조회수는 미러에 없어 좋아요순이 기본 정렬). 썸네일은 CDN 핫링크 차단을 피해 서버 프록시(`/api/img`)로 전달합니다.
 - X(트위터): syndication 타임라인 API가 막혀 **nitter RSS**(트윗 목록, `NITTER_INSTANCES` 순서로 시도) + **트위터 임베드 CDN**(`cdn.syndication.twimg.com/tweet-result`, 트윗별 본문·좋아요·댓글·미디어) 조합으로 가져옵니다. 리트윗·조회수는 이 경로에 없어 0으로 둡니다.

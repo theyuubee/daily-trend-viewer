@@ -5,12 +5,14 @@ server.py의 수집 함수를 재사용해 모든 탭 데이터를 JSON으로 �
 GitHub Actions가 1시간마다 실행해 결과를 GitHub Pages로 배포합니다.
 사용: python3 collect.py [출력폴더=_site]
 """
+import datetime
 import hashlib
 import json
 import os
 import shutil
 import sys
 import time
+from urllib.parse import quote
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
@@ -27,6 +29,75 @@ CATEGORY_SLUGS = {
     "전체": "all", "🔥 지금 뜨는": "hot", "랜덤박스": "randombox", "가챠": "gacha", "뽑기": "ppopgi",
     "언박싱": "unboxing", "명품하울": "luxhaul", "명품개봉": "luxopen", "명품추천": "luxpick",
 }
+
+
+# ---------------------------------------------------------------- 릴스 (Apify)
+# imginn·인스타그램이 GitHub 서버와 일반 PC의 무인증 조회를 모두 막아(403/429),
+# 릴스는 Apify 무료 크레딧(월 $5, 카드 미등록 시 초과 과금 없음)으로 수집합니다.
+# 저장소 Settings → Secrets → Actions 에 APIFY_TOKEN 이 있을 때만 동작하고,
+# 크레딧을 아끼려고 월·목(한국 시간)과 수동 실행(Run workflow) 때만 새로 수집합니다.
+# 그 외 날에는 이전 배포 스냅샷을 그대로 씁니다(carry_forward).
+APIFY_ACTOR = "apify~instagram-reel-scraper"
+APIFY_REELS_PER_ACCOUNT = 6
+APIFY_MAX_CHARGE_USD = 0.25  # 1회 수집 비용 상한 (약 $0.17 예상)
+APIFY_DAYS_KST = (0, 3)  # 월, 목
+
+
+def should_collect_reels():
+    if not os.environ.get("APIFY_TOKEN"):
+        print("릴스: APIFY_TOKEN 없음 — 이전 스냅샷 사용")
+        return False
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        return True
+    kst = datetime.datetime.utcnow() + datetime.timedelta(hours=9)
+    if kst.weekday() in APIFY_DAYS_KST:
+        return True
+    print("릴스: 오늘은 수집하는 날(월·목)이 아님 — 이전 스냅샷 사용")
+    return False
+
+
+def fetch_reels_apify(accounts):
+    url = ("https://api.apify.com/v2/acts/%s/run-sync-get-dataset-items?clean=true"
+           "&maxTotalChargeUsd=%s&timeout=280" % (APIFY_ACTOR, APIFY_MAX_CHARGE_USD))
+    payload = {"username": accounts, "resultsLimit": APIFY_REELS_PER_ACCOUNT,
+               "skipPinnedPosts": True}
+    try:
+        items = server.http_json(url, payload,
+                                 headers={"Authorization": "Bearer " + os.environ["APIFY_TOKEN"]},
+                                 timeout=300)
+    except Exception as e:
+        print("릴스: Apify 호출 실패 — %r" % e)
+        return []
+    reels, seen = [], set()
+    for it in items if isinstance(items, list) else []:
+        if it.get("error") or not it.get("url"):
+            continue
+        link = it["url"]
+        if link in seen:
+            continue
+        seen.add(link)
+        # 입력한 계정 기준으로 묶음 (협업 릴스는 작성자가 다른 계정일 수 있음)
+        acc = (it.get("inputUrl") or "").rstrip("/").rsplit("/", 1)[-1] or it.get("ownerUsername", "")
+        taken = 0
+        ts = it.get("timestamp") or ""
+        try:
+            taken = int(datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            pass
+        caption = (it.get("caption") or "").strip().split("\n")[0][:120]
+        reels.append({
+            "account": acc,
+            "title": caption or "(설명 없음)",
+            "views": int(it.get("videoPlayCount") or it.get("videoViewCount") or 0),
+            "likes": max(int(it.get("likesCount") or 0), 0),
+            "comments": int(it.get("commentsCount") or 0),
+            "thumbnail": it.get("displayUrl") or "",
+            "url": link,
+            "takenAt": taken,
+        })
+    reels.sort(key=lambda r: (r["views"], r["likes"]), reverse=True)
+    print("릴스: Apify로 %d개 수집" % len(reels))
+    return reels
 
 
 def write_json(name, obj):
@@ -146,8 +217,10 @@ def main():
     write_json("categories.json", {"categories": ["전체", server.HOT_CATEGORY] + list(server.CATEGORIES)})
     collect_videos()
 
-    reels, accounts, fetched = server.get_reels(False)
-    reels = reels[:80]
+    accounts = server.load_accounts(server.ACCOUNTS_FILE, server.DEFAULT_IG_ACCOUNTS)
+    reels, fetched = [], time.time()
+    if should_collect_reels():
+        reels = fetch_reels_apify(accounts)[:80]
     n = download_images(reels, "thumbnail")
     data = carry_forward("reels.json", "reels",
                          {"reels": reels, "accounts": accounts, "fetchedAt": fetched})
