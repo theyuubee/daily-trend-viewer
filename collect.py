@@ -7,6 +7,7 @@ GitHub Actions가 1시간마다 실행해 결과를 GitHub Pages로 배포합니
 """
 import datetime
 import hashlib
+import re
 import json
 import os
 import shutil
@@ -37,6 +38,7 @@ CATEGORY_SLUGS = {
 # 저장소 Settings → Secrets → Actions 에 APIFY_TOKEN 이 있을 때만 동작합니다.
 #
 # 계정별이 아니라 '분야 상관없이 최근 7일간 조회수가 터진 한국 릴스'를 모읍니다.
+# 해외 릴스는 제외합니다(캡션에 한글이 3글자 이상 있는 릴스만).
 # memo23/instagram-reels-search-scraper 를 검색어마다 조회수순(most_viewed)으로 1번씩 실행해
 # 상위 3개를 받습니다(무료 플랜은 실행당 첫 검색어만, 상위 3개만 썸네일·캡션이 온전히 옵니다).
 # 매일 아침(예약 실행)과 수동 실행 때만 수집하고, 이전 스냅샷과 합쳐 최근 7일치를 유지합니다.
@@ -102,6 +104,11 @@ def merge_reels(new, prev):
     return out[:REELS_MAX]
 
 
+def is_korean(text):
+    """캡션에 한글이 3글자 이상 있으면 국내 릴스로 봅니다 (해외 릴스 제외용)."""
+    return len(re.findall(r"[가-힣]", text or "")) >= 3
+
+
 def _parse_time(v):
     if isinstance(v, (int, float)):
         return int(v)
@@ -127,6 +134,8 @@ def fetch_trend_query(q):
     for it in items if isinstance(items, list) else []:
         if it.get("freePlanNote") or not it.get("url") or not it.get("thumbnailUrl"):
             continue  # 무료 플랜에서 일부가 가려진 행은 건너뜀
+        if not is_korean(it.get("caption") or ""):
+            continue  # 국내 릴스만: 캡션에 한글이 없으면 제외
         out.append({
             "account": it.get("username") or "",
             "title": ((it.get("caption") or "").strip().split("\n")[0][:120]) or "(설명 없음)",
