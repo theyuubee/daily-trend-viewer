@@ -4,9 +4,8 @@
 (() => {
   // collect.py의 CATEGORY_SLUGS와 반드시 일치해야 합니다
   const SLUG = {
-    "전체": "all", "AI": "ai", "먹방": "mukbang", "뷰티/패션": "beauty",
-    "브이로그": "vlog", "예능/코미디": "fun", "영화/드라마": "movie",
-    "테크/IT": "tech", "지식/교육": "edu", "여행": "travel", "동물": "animal",
+    "전체": "all", "🔥 지금 뜨는": "hot", "랜덤박스": "randombox", "가챠": "gacha", "뽑기": "ppopgi",
+    "언박싱": "unboxing", "명품하울": "luxhaul", "명품개봉": "luxopen", "명품추천": "luxpick",
   };
   const jsonResp = obj => Promise.resolve(
     new Response(JSON.stringify(obj), { headers: { "Content-Type": "application/json" } }));

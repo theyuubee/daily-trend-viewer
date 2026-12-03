@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "23 * * * *"  # 매시 23분 (UTC 기준, 실제 실행은 몇 분 지연될 수 있음)
+    # 매일 아침 7시(한국 시간) 1회. cron은 UTC 기준이라 한국 07:00 = 전날 UTC 22:00
+    # (GitHub 사정으로 실제 실행은 몇 분~수십 분 늦어질 수 있음)
+    - cron: "0 22 * * *"
   workflow_dispatch:
 
 permissions:
@@ -26,6 +28,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: 데이터 수집 및 정적 사이트 생성
+        env:
+          # 수집 실패 시 재사용할 '이전 스냅샷' 주소 = 이 저장소(포크)의 Pages 주소
+          PAGES_BASE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: python3 collect.py _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

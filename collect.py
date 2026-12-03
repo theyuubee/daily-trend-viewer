@@ -24,9 +24,8 @@ PAGES_BASE = os.environ.get("PAGES_BASE", "https://lmorejh.github.io/daily-trend
 
 # static_shim.js의 SLUG와 반드시 일치해야 합니다 (파일명에 쓸 영문 슬러그)
 CATEGORY_SLUGS = {
-    "전체": "all", "AI": "ai", "먹방": "mukbang", "뷰티/패션": "beauty",
-    "브이로그": "vlog", "예능/코미디": "fun", "영화/드라마": "movie",
-    "테크/IT": "tech", "지식/교육": "edu", "여행": "travel", "동물": "animal",
+    "전체": "all", "🔥 지금 뜨는": "hot", "랜덤박스": "randombox", "가챠": "gacha", "뽑기": "ppopgi",
+    "언박싱": "unboxing", "명품하울": "luxhaul", "명품개봉": "luxopen", "명품추천": "luxpick",
 }
 
 
@@ -138,13 +137,13 @@ def build_site():
 
 
 def main():
-    assert set(CATEGORY_SLUGS) == {"전체", "AI", *server.CATEGORIES}, \
+    assert set(CATEGORY_SLUGS) == {"전체", server.HOT_CATEGORY, *server.CATEGORIES}, \
         "server.py 카테고리가 바뀌었습니다. CATEGORY_SLUGS를 갱신하세요."
     t0 = time.time()
     os.makedirs(os.path.join(OUT, "data"), exist_ok=True)
     os.makedirs(os.path.join(OUT, "img"), exist_ok=True)
 
-    write_json("categories.json", {"categories": ["전체", "AI"] + list(server.CATEGORIES)})
+    write_json("categories.json", {"categories": ["전체", server.HOT_CATEGORY] + list(server.CATEGORIES)})
     collect_videos()
 
     reels, accounts, fetched = server.get_reels(False)

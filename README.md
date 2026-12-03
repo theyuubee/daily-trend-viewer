@@ -22,10 +22,10 @@ python3 ~/trend-viewer/server.py
 
 ## 기능
 
-- **유튜브 / 쇼츠 탭**: 카테고리(전체·**AI**·먹방·뷰티·브이로그·예능·영화/드라마·테크·지식·여행·동물) × 기간(오늘/이번 주/이번 달) 필터, **접이식 정렬 메뉴로 조회수순/좋아요순 전환**(좋아요는 영상마다 서버가 조회해 보강), 카드 클릭 시 팝업 재생
+- **유튜브 / 쇼츠 탭**: 카테고리(전체·랜덤박스·가챠·뽑기·언박싱·명품하울·명품개봉·명품추천 — 카테고리마다 검색어 3~5개를 합쳐 조회수순) × 기간(오늘/이번 주/이번 달) 필터, **접이식 정렬 메뉴로 조회수순/좋아요순 전환**(좋아요는 영상마다 서버가 조회해 보강), 카드 클릭 시 팝업 재생
 - **🤖 AI 영상 탭**: 새로 나온 영상 생성 모델 + 트렌딩 모델(Hugging Face 실시간)과 국내·해외 AI 영상 뉴스(구글 뉴스 RSS)만 표시(글 중심). 인기 AI 영상은 유튜브 탭의 'AI' 카테고리로 통합
 - **🔍 검색창**(헤더): 유튜브를 임의 키워드로 검색해 조회수순으로 표시. 검색 시 영상 탭으로 전환되며, 카테고리 클릭으로 검색 해제
-- **📸 릴스 탭**: 인스타그램 웹 내부 API(무인증)로 구독 계정들의 최신 릴스를 수집. **접이식 정렬 메뉴로 조회수순/좋아요순/댓글순 전환**(전부 실데이터, 즉시 재정렬). 계정은 화면에서 추가/삭제 (`reels_accounts.json`에 저장). 기본 계정: OpenAI·Runway·Pika·Luma·Midjourney·Kling·HeyGen·Higgsfield·DeepMind
+- **📸 릴스 탭**: 인스타그램 웹 내부 API(무인증)로 구독 계정들의 최신 릴스를 수집. **접이식 정렬 메뉴로 조회수순/좋아요순/댓글순 전환**(전부 실데이터, 즉시 재정렬). 계정은 화면에서 추가/삭제 (`reels_accounts.json`에 저장). 기본 계정: randombox_2u(랜덤투유)·hankki_tongsal·kream.co.kr·musinsa.official·29cm.official·oliveyoung_official·baemin_official·bokyem123_·chuchu.zip_·kongdu_bu·chiikawa_jina
 - **𝕏 트위터 탭**: 트위터 임베드용 공개 API(무인증)로 구독 계정들의 최신 트윗을 참여수와 함께 수집. **접이식 정렬 메뉴**로 좋아요·댓글·리트윗·조회수순 전환. 계정 추가/삭제 가능(`x_accounts.json`). 기본 계정: OpenAI·Runway·Kling·DeepMind·Midjourney·Luma·Pika·HeyGen·ElevenLabs·Meta AI
 - **🧵 스레드 탭**: 인스타그램(메타) 백엔드로 로그인 없이 실시간 조회를 시도. 메타가 조회를 막은 경우(현재 기본 상태) 각 계정 바로가기로 자동 폴백. 접이식 정렬 메뉴(좋아요·댓글·리포스트순) 제공, 계정 관리 가능(`threads_accounts.json`)
 - **🎵 틱톡 탭**: tikwm 무료 공개 API로 **실시간 인기 피드(한국)+구독 계정 최신 영상**을 조회수·좋아요·댓글까지 수집. **접이식 정렬 메뉴로 조회수순/좋아요순/댓글순 전환**. 계정 추가/삭제(`tiktok_accounts.json`). 기본 계정: openai·runwayapp·krea.ai·elevenlabs·sora·zachking·khaby.lame·google

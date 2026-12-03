@@ -34,20 +34,67 @@ _img_lock = threading.Lock()
 IMG_CACHE_MAX = 600
 
 # ---------------------------------------------------------------- 유튜브
-# 카테고리 → 유튜브 검색어 매핑
+# 카테고리 → 유튜브 검색어 목록 (카테고리마다 3~5개, 결과를 합쳐 조회수순 정렬)
 CATEGORIES = {
-    "먹방": "먹방",
-    "뷰티/패션": "뷰티 메이크업 패션",
-    "브이로그": "브이로그",
-    "예능/코미디": "예능 웃긴 영상",
-    "영화/드라마": "영화 드라마 리뷰",
-    "테크/IT": "테크 리뷰",
-    "지식/교육": "지식 교양",
-    "여행": "여행",
-    "동물": "강아지 고양이",
+    "랜덤박스": ["랜덤박스", "랜덤박스 개봉", "랜덤박스 언박싱", "블라인드박스", "럭키박스"],
+    "가챠": ["가챠", "가챠 개봉", "캡슐토이", "가챠샵", "쿠지"],
+    "뽑기": ["뽑기", "인형뽑기", "랜덤뽑기", "인형뽑기 대박", "크레인게임"],
+    "언박싱": ["언박싱", "택배 언박싱", "신상 언박싱", "언박싱 브이로그", "개봉기"],
+    "명품하울": ["명품하울", "명품 하울", "명품 쇼핑 하울", "백화점 명품 하울"],
+    "명품개봉": ["명품개봉", "명품 언박싱", "명품백 언박싱", "샤넬 언박싱", "에르메스 언박싱"],
+    "명품추천": ["명품추천", "명품 가방 추천", "입문 명품 추천", "명품 선물 추천"],
 }
-# "전체" 탭은 아래 카테고리들을 합쳐 조회수순으로 재정렬
-ALL_MERGE = ["먹방", "브이로그", "예능/코미디", "뷰티/패션", "영화/드라마", "여행"]
+# 분야와 상관없이 지금 조회수가 터지는 영상 (광고 소재 벤치마킹용). 제목 필터 없이 성인물만 제외합니다.
+HOT_CATEGORY = "🔥 지금 뜨는"
+HOT_QUERIES = ["쇼츠", "릴스", "챌린지", "밈", "웃긴 영상", "광고", "꿀팁", "브이로그"]
+ADULT_WORDS = ["av배우", "섹시", "19금", "성인용", "야한", "i컵", "h컵", "g컵"]
+LIVE_WORDS = ["live", "라이브", "생방송", "🔴"]
+
+
+def is_hot_ok(title: str) -> bool:
+    """한국어 제목(한글 포함)만, 성인물·라이브 방송은 제외."""
+    t = title.lower()
+    return bool(re.search(r"[가-힣]", title)) and \
+        not any(w in t for w in ADULT_WORDS + LIVE_WORDS)
+
+# 유튜브 검색은 채널·설명만 맞아도 무관한 영상을 섞어 주므로 제목으로 한 번 더 거릅니다 (대소문자 무시).
+# CATEGORY_MUST: 이 중 하나는 제목에 있어야 함 / CATEGORY_MUST2: (있으면) 이 중 하나도 추가로 있어야 함
+LUX_WORDS = ["명품", "샤넬", "에르메스", "루이비통", "디올", "프라다", "구찌", "까르띠에", "셀린느",
+             "보테가", "롤렉스", "고야드", "생로랑", "ysl", "미우미우", "펜디", "티파니", "반클리프", "버버리",
+             "chanel", "hermes", "louis vuitton", "dior", "prada", "gucci", "cartier"]
+CATEGORY_MUST = {
+    "랜덤박스": ["랜덤박스", "랜덤 박스", "블라인드박스", "블라인드 박스", "럭키박스", "랜덤뽑기", "blind box", "random box", "lucky box"],
+    "가챠": ["가챠", "캡슐토이", "캡슐 토이", "쿠지", "gacha", "gachapon"],
+    "뽑기": ["뽑기", "크레인", "뽑았"],
+    "언박싱": ["언박싱", "개봉기", "개봉 후기", "택배깡"],
+    "명품하울": ["하울", "haul", "쇼핑", "샀"],
+    "명품개봉": ["언박싱", "개봉", "unboxing", "unbox"],
+    "명품추천": ["추천", "top", "best", "리스트", "순위"],
+}
+CATEGORY_MUST2 = {"명품하울": LUX_WORDS, "명품개봉": LUX_WORDS, "명품추천": LUX_WORDS}
+# 모든 카테고리에서 빼는 제목 단어: 성인물, 모바일·PC 게임 가챠(랜덤투유와 무관)
+EXCLUDE_WORDS = [
+    "av배우", "섹시", "19금", "성인용", "야한", "i컵", "h컵", "g컵",
+    "니케", "명조", "원신", "스타레일", "붕괴", "블루아카", "림버스", "우마무스메", "페그오",
+    "메이플", "리니지", "던파", "로스트아크", "롤토체스", "증강", "천장", "픽업", "레이드",
+    "포켓몬 챔피언스", "가챠 가이드", "티어", "롤 ", "[롤]", "lol", "배그", "fc온라인", "피파",
+    "프로세카", "냥코", "킹피스", "명일방주", "블아", "シャニマス", "프로밀리아", "오픈 예고", "[니케]", "버전", "무과금", "과금", "뽑기권", "소환",
+    # 뉴스·시사 ('W 언박싱' 같은 뉴스 코너명)
+    "w 언박싱", "별세", "트럼프", "관세", "대통령", "국회", "정치",
+]
+# "전체" 탭은 모든 카테고리의 대표 검색어(앞 2개씩)를 합쳐 조회수순으로 재정렬
+ALL_MERGE = list(CATEGORIES)
+ALL_MERGE_PER_CATEGORY = 2
+
+
+def matches_category(title: str, category: str) -> bool:
+    t = title.lower()
+    if any(w in t for w in EXCLUDE_WORDS):
+        return False
+    if category in CATEGORY_MUST:
+        return any(w in t for w in CATEGORY_MUST[category]) and \
+            (category not in CATEGORY_MUST2 or any(w in t for w in CATEGORY_MUST2[category]))
+    return any(matches_category(title, c) for c in CATEGORY_MUST)  # 전체
 
 # 검색 필터 protobuf: 업로드 날짜 (2=오늘, 3=이번 주, 4=이번 달)
 PERIOD_CODE = {"day": 2, "week": 3, "month": 4}
@@ -64,8 +111,12 @@ PERIOD_EXCLUDE = {
 IG_APP_ID = "936619743392459"  # instagram.com 웹이 쓰는 공개 앱 ID
 ACCOUNTS_FILE = os.path.join(BASE_DIR, "reels_accounts.json")
 DEFAULT_IG_ACCOUNTS = [
-    "openai", "runwayapp", "pika_labs", "lumalabsai", "midjourney",
-    "klingai_official", "heygen_official", "higgsfield.ai", "googledeepmind",
+    "randombox_2u",  # 랜덤투유(우리 계정, 비교 기준)
+    # 참고 브랜드 (광고·릴스를 재밌게 만드는 곳)
+    "hankki_tongsal", "kream.co.kr", "musinsa.official", "29cm.official",
+    "oliveyoung_official", "baemin_official",
+    # 랜덤박스·뽑기·언박싱 릴스가 잘 터지는 크리에이터
+    "bokyem123_", "chuchu.zip_", "kongdu_bu", "chiikawa_jina",
 ]
 
 # ---------------------------------------------------------------- X (트위터)
@@ -260,12 +311,18 @@ def get_videos(category: str, period: str, shorts: bool, force: bool, enrich: bo
         if query:
             queries = [query]
         elif category == "전체":
-            queries = [CATEGORIES[c] for c in ALL_MERGE]
+            queries = [q for c in ALL_MERGE for q in CATEGORIES[c][:ALL_MERGE_PER_CATEGORY]]
         elif category == "AI":
             queries = AI_YT_QUERIES
+        elif category == HOT_CATEGORY:
+            queries = HOT_QUERIES
         else:
-            queries = [CATEGORIES.get(category, category)]
+            queries = CATEGORIES.get(category) or [category]
         vids = merge_yt_searches(queries, period, shorts)
+        if category == HOT_CATEGORY and not query:
+            vids = [v for v in vids if is_hot_ok(v["title"])]
+        elif not query and category != "AI":
+            vids = [v for v in vids if matches_category(v["title"], category)]
         if enrich:
             enrich_likes(vids)
         return vids
@@ -791,7 +848,7 @@ class Handler(BaseHTTPRequestHandler):
             shorts = qs.get("shorts", ["0"])[0] == "1"
             enrich = qs.get("enrich", ["0"])[0] == "1"
             query = qs.get("q", [""])[0].strip()
-            if not query and category not in ("전체", "AI") and category not in CATEGORIES:
+            if not query and category not in ("전체", "AI", HOT_CATEGORY) and category not in CATEGORIES:
                 self._send(400, {"error": "unknown category"})
                 return
             videos, fetched_at = get_videos(category, period, shorts, force, enrich, query)
@@ -799,7 +856,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/categories":
-            self._send(200, {"categories": ["전체", "AI"] + list(CATEGORIES.keys())})
+            self._send(200, {"categories": ["전체", HOT_CATEGORY] + list(CATEGORIES.keys())})
             return
 
         if parsed.path == "/api/reels":
