@@ -191,17 +191,17 @@
   </div>
 
   <div id="reelsView" class="ext-section" style="display:none">
-    <p class="note">인스타그램 미러(imginn)를 통해 등록된 계정들의 최신 릴스를 좋아요·댓글 수와 함께 가져옵니다(인스타그램이 무인증 조회를 막아 미러를 사용하며, 조회수는 제공되지 않습니다). 아래에서 즐겨보는 크리에이터 계정을 자유롭게 추가·삭제하세요.</p>
-    <h2 style="font-size:16px;margin-bottom:10px">👤 구독 계정</h2>
+    <p class="note">🔥 분야 상관없이 최근 7일 동안 조회수가 터진 한국 인스타 릴스를 매일 아침 모읍니다. 아래 주제로 인스타를 조회수순 검색해 상위 릴스를 가져오고, 일주일치를 쌓아 조회수순으로 보여줘요. 광고 소재 벤치마킹용으로 보세요.</p>
+    <h2 style="font-size:16px;margin-bottom:10px">🔎 검색 주제</h2>
     <div class="acc-chips" id="accChips"></div>
-    <div class="addbar">
+    <div class="addbar" style="display:none">
       <input id="accInput" type="text" placeholder="인스타그램 계정명 (예: runwayapp)">
       <button id="accAdd">계정 추가</button>
     </div>
-    <h2 style="font-size:16px;margin:22px 0 12px">📸 인기 릴스</h2>
+    <h2 style="font-size:16px;margin:22px 0 12px">📸 지금 뜨는 릴스 (최근 7일 · 분야 무관)</h2>
     <div class="sortbar">
       <div class="sortmenu" id="reelsSortMenu">
-        <button class="sorttoggle">정렬: <span class="curlabel">좋아요순</span> <span class="caret">▼</span></button>
+        <button class="sorttoggle">정렬: <span class="curlabel">조회수순</span> <span class="caret">▼</span></button>
         <div class="sortlist"></div>
       </div>
       <span class="sortcount" id="reelsCount"></span>
@@ -458,7 +458,7 @@ function timeAgo(ts) {
 
 /* ---------- 인스타 릴스 탭 ---------- */
 let reelsData = [];
-const reelsState = { sort: 'likes' };  // likes | comments | views (미러 소스라 조회수는 없음)
+const reelsState = { sort: 'views' };  // views | likes | comments
 async function loadReels(force = false) {
   const status = document.getElementById('reelsStatus');
   const grid = document.getElementById('reelsGrid');
@@ -503,7 +503,7 @@ function renderReels() {
           <span class="${f === 'likes' ? 'views' : ''}">❤️ ${fmt2(r.likes || 0)}</span>
           <span class="${f === 'comments' ? 'views' : ''}">💬 ${fmt2(r.comments || 0)}</span>
         </div>
-        <div class="sub" style="margin-top:3px"><span>@${r.account}</span></div>
+        <div class="sub" style="margin-top:3px"><span>@${r.account}</span>${r.topic ? `<span>#${r.topic}</span>` : ''}${r.takenAt ? `<span>${timeAgo(r.takenAt)}</span>` : ''}</div>
       </div>`;
     el.querySelector('.title').textContent = r.title;
     el.onclick = () => window.open(r.url, '_blank');
@@ -518,9 +518,8 @@ function renderAccountChips(accounts) {
   accounts.forEach(name => {
     const chip = document.createElement('span');
     chip.className = 'acc-chip';
-    chip.innerHTML = `@<b></b><button title="삭제">✕</button>`;
+    chip.innerHTML = `#<b></b>`;  // 릴스는 계정이 아닌 검색 주제로 수집 (collect.py TREND_QUERIES)
     chip.querySelector('b').textContent = name;
-    chip.querySelector('button').onclick = () => updateAccount('remove', name);
     box.appendChild(chip);
   });
 }

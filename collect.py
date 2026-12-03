@@ -35,13 +35,21 @@ CATEGORY_SLUGS = {
 # imginn·인스타그램이 GitHub 서버와 일반 PC의 무인증 조회를 모두 막아(403/429),
 # 릴스는 Apify 무료 크레딧(월 $5, 카드 미등록 시 초과 과금 없음)으로 수집합니다.
 # 저장소 Settings → Secrets → Actions 에 APIFY_TOKEN 이 있을 때만 동작합니다.
-# 매일 아침(예약 실행)과 수동 실행 때 계정당 '최신 3개'만 새로 가져와
-# 이전 스냅샷에 쌓습니다(같은 릴스는 조회수 갱신, 30일 지난 릴스는 정리).
-# 파일을 올려서(push) 생기는 배포에서는 크레딧을 쓰지 않고 이전 스냅샷을 씁니다.
-APIFY_ACTOR = "apify~instagram-reel-scraper"
-APIFY_REELS_PER_ACCOUNT = 3
-APIFY_MAX_CHARGE_USD = 0.15  # 1회 수집 비용 상한 (약 $0.09 예상, 한 달 약 $2.7)
-REELS_KEEP_DAYS = 30
+#
+# 계정별이 아니라 '분야 상관없이 최근 7일간 조회수가 터진 한국 릴스'를 모읍니다.
+# memo23/instagram-reels-search-scraper 를 검색어마다 조회수순(most_viewed)으로 1번씩 실행해
+# 상위 3개를 받습니다(무료 플랜은 실행당 첫 검색어만, 상위 3개만 썸네일·캡션이 온전히 옵니다).
+# 매일 아침(예약 실행)과 수동 실행 때만 수집하고, 이전 스냅샷과 합쳐 최근 7일치를 유지합니다.
+# 비용: 검색어 1개당 약 $0.0046 → 12개 × 매일 ≈ 월 $1.7
+TREND_ACTOR = "memo23~instagram-reels-search-scraper"
+TREND_QUERIES = [
+    "릴스", "챌린지", "밈", "웃긴영상", "일상", "커플", "먹방", "브이로그",
+    "패션", "뷰티", "광고", "꿀팁",
+]
+TREND_PER_QUERY = 3
+TREND_WITHIN_DAYS = 7
+TREND_MAX_CHARGE_PER_RUN = 0.01
+REELS_KEEP_DAYS = 7
 REELS_MAX = 120
 
 
@@ -82,57 +90,67 @@ def restore_local_images(items, field):
             it[field] = ""
 
 
-def merge_reels(new, prev, accounts):
-    """새로 받은 릴스 + 이전 스냅샷을 합칩니다 (새 데이터 우선, 계정 목록에 없는 계정·오래된 릴스 제외)."""
+def merge_reels(new, prev):
+    """새로 받은 릴스 + 이전 스냅샷 (새 데이터 우선, 오래된 릴스 제외, 조회수순)."""
     cutoff = time.time() - REELS_KEEP_DAYS * 86400
-    merged = {r["url"]: r for r in (prev or []) if r.get("account") in accounts}
+    merged = {r["url"]: r for r in (prev or [])}
     for r in new:
         merged[r["url"]] = r
-    out = [r for r in merged.values() if not r.get("takenAt") or r["takenAt"] >= cutoff]
+    out = [r for r in merged.values()
+           if r.get("thumbnail") and (not r.get("takenAt") or r["takenAt"] >= cutoff)]
     out.sort(key=lambda r: (r.get("views", 0), r.get("likes", 0)), reverse=True)
     return out[:REELS_MAX]
 
 
-def fetch_reels_apify(accounts):
+def _parse_time(v):
+    if isinstance(v, (int, float)):
+        return int(v)
+    try:
+        return int(datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return 0
+
+
+def fetch_trend_query(q):
     url = ("https://api.apify.com/v2/acts/%s/run-sync-get-dataset-items?clean=true"
-           "&maxTotalChargeUsd=%s&timeout=280" % (APIFY_ACTOR, APIFY_MAX_CHARGE_USD))
-    payload = {"username": accounts, "resultsLimit": APIFY_REELS_PER_ACCOUNT,
-               "skipPinnedPosts": True}
+           "&maxTotalChargeUsd=%s&timeout=240" % (TREND_ACTOR, TREND_MAX_CHARGE_PER_RUN))
+    payload = {"queries": [q], "sortBy": "most_viewed", "postedWithinDays": TREND_WITHIN_DAYS,
+               "maxResultsPerQuery": TREND_PER_QUERY, "compact": True}
     try:
         items = server.http_json(url, payload,
                                  headers={"Authorization": "Bearer " + os.environ["APIFY_TOKEN"]},
-                                 timeout=300)
+                                 timeout=260)
     except Exception as e:
-        print("릴스: Apify 호출 실패 — %r" % e)
+        print("  릴스 '%s': Apify 호출 실패 — %r" % (q, e))
         return []
-    reels, seen = [], set()
+    out = []
     for it in items if isinstance(items, list) else []:
-        if it.get("error") or not it.get("url"):
-            continue
-        link = it["url"]
-        if link in seen:
-            continue
-        seen.add(link)
-        # 입력한 계정 기준으로 묶음 (협업 릴스는 작성자가 다른 계정일 수 있음)
-        acc = (it.get("inputUrl") or "").rstrip("/").rsplit("/", 1)[-1] or it.get("ownerUsername", "")
-        taken = 0
-        ts = it.get("timestamp") or ""
-        try:
-            taken = int(datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp())
-        except ValueError:
-            pass
-        caption = (it.get("caption") or "").strip().split("\n")[0][:120]
-        reels.append({
-            "account": acc,
-            "title": caption or "(설명 없음)",
-            "views": int(it.get("videoPlayCount") or it.get("videoViewCount") or 0),
-            "likes": max(int(it.get("likesCount") or 0), 0),
-            "comments": int(it.get("commentsCount") or 0),
-            "thumbnail": it.get("displayUrl") or "",
-            "url": link,
-            "takenAt": taken,
+        if it.get("freePlanNote") or not it.get("url") or not it.get("thumbnailUrl"):
+            continue  # 무료 플랜에서 일부가 가려진 행은 건너뜀
+        out.append({
+            "account": it.get("username") or "",
+            "title": ((it.get("caption") or "").strip().split("\n")[0][:120]) or "(설명 없음)",
+            "views": int(it.get("playCount") or 0),
+            "likes": max(int(it.get("likeCount") or 0), 0),
+            "comments": int(it.get("commentCount") or 0),
+            "thumbnail": it["thumbnailUrl"],
+            "url": it["url"],
+            "takenAt": _parse_time(it.get("takenAt")),
+            "topic": q,
         })
-    reels.sort(key=lambda r: (r["views"], r["likes"]), reverse=True)
+    print("  릴스 '%s': %d개" % (q, len(out)))
+    return out
+
+
+def fetch_trending_reels():
+    # 무료 플랜은 동시 실행 5개까지라 4개씩 나눠 실행합니다
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        chunks = list(pool.map(fetch_trend_query, TREND_QUERIES))
+    seen, reels = set(), []
+    for r in (r for c in chunks for r in c):
+        if r["url"] not in seen:
+            seen.add(r["url"])
+            reels.append(r)
     print("릴스: Apify로 %d개 수집" % len(reels))
     return reels
 
@@ -254,15 +272,16 @@ def main():
     write_json("categories.json", {"categories": ["전체", server.HOT_CATEGORY] + list(server.CATEGORIES)})
     collect_videos()
 
-    accounts = server.load_accounts(server.ACCOUNTS_FILE, server.DEFAULT_IG_ACCOUNTS)
+    accounts = TREND_QUERIES  # 릴스 탭에는 검색 주제로 표시
     reels, fetched, n = [], time.time(), 0
     if should_collect_reels():
-        new = fetch_reels_apify(accounts)
+        new = fetch_trending_reels()
         if new:
             n = download_images(new, "thumbnail")
+            new = [r for r in new if r["thumbnail"].startswith("img/")]
             prev = (load_previous("reels.json") or {}).get("reels") or []
             restore_local_images(prev, "thumbnail")
-            reels = merge_reels(new, prev, accounts)
+            reels = merge_reels(new, prev)
             print("릴스: 새로 %d개 + 이전 스냅샷 합쳐 %d개" % (len(new), len(reels)))
     data = carry_forward("reels.json", "reels",
                          {"reels": reels, "accounts": accounts, "fetchedAt": fetched})
