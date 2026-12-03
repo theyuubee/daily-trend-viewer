@@ -116,11 +116,23 @@ CELEB_ID_WORDS = [
 ALLOW_ACCOUNTS = []
 
 
+# 아이돌·가수 공식 계정 (계정 이름에 이 단어가 들어가면 제외). 짧은 이름은 계정 이름이 정확히 같을 때만 제외
+CELEB_NAMES = ["enhypen", "blackpink", "bangtan", "newjeans", "aespa", "seventeen", "straykids",
+               "twicetagram", "lesserafim", "illit", "babymonster", "riize", "zerobaseone", "redvelvet",
+               "itzy", "nmixx", "kissoflife", "boynextdoor", "ateez", "theboyz", "kep1er",
+               "fromis", "gidle", "i_dle", "plave", "qwer", "hearts2hearts", "meovv", "katseye",
+               "cortis", "allday_project", "shinee", "superjunior", "monsta_x"]
+CELEB_EXACT = ["bts", "bts.bighitofficial", "ive", "ive.official", "txt", "txt_bighit", "tws", "tws_pledis",
+               "wayv", "izna", "kiiikiii", "nexz", "xikers", "ygtreasuremaker", "treasuremembers",
+               "weareoneexo", "nct", "nct_dream", "nct127", "nctwish", "nct_wish", "nctzen"]
+
+
 def is_celeb_account(username, verified=False):
     u = (username or "").lower()
     if u in ALLOW_ACCOUNTS:
         return False
-    return bool(verified) or any(w in u for w in CELEB_ID_WORDS)
+    return (bool(verified) or any(w in u for w in CELEB_ID_WORDS)
+            or any(n in u for n in CELEB_NAMES) or u in CELEB_EXACT)
 
 
 def is_korean(text):
